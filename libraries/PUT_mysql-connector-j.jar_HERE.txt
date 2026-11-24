@@ -1,0 +1,1 @@
+Put mysql-connector-j.jar in this folder, then in NetBeans: right-click Libraries -> Add JAR/Folder.
