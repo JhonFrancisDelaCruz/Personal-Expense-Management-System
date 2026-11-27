@@ -10,167 +10,151 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
-/**
- * Handles all SQL operations for the 'categories' table in MySQL (XAMPP).
- */
 public class CategoryDAO {
 
-    private static final Logger LOGGER = Logger.getLogger(CategoryDAO.class.getName());
-
-    public List<Category> getAllCategories() {
-        List<Category> list = new ArrayList<>();
-        String sql = "SELECT id, category_name, type FROM categories ORDER BY type ASC, category_name ASC";
+    /** All categories, ordered by type then name. */
+    public List<Category> getAllCategories() throws SQLException {
+        List<Category> categories = new ArrayList<>();
+        String sql = "SELECT id, category_name, type FROM categories "
+                   + "ORDER BY type, category_name";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
+             PreparedStatement pst = conn.prepareStatement(sql);
+             ResultSet rs = pst.executeQuery()) {
 
             while (rs.next()) {
-                list.add(new Category(
-                        rs.getInt("id"),
-                        rs.getString("category_name"),
-                        rs.getString("type")
-                ));
+                categories.add(mapRow(rs));
             }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error retrieving categories: " + e.getMessage(), e);
         }
-        return list;
+        return categories;
     }
 
-    public List<Category> getCategoriesByType(String type) {
-        List<Category> list = new ArrayList<>();
-        String sql = "SELECT id, category_name, type FROM categories WHERE type = ? ORDER BY category_name ASC";
+    /** Categories of a given type ("Income" or "Expense"). */
+    public List<Category> getCategoriesByType(String type) throws SQLException {
+        List<Category> categories = new ArrayList<>();
+        String sql = "SELECT id, category_name, type "
+                   + "FROM categories WHERE type = ? "
+                   + "ORDER BY category_name";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement pst = conn.prepareStatement(sql)) {
 
-            ps.setString(1, type);
-            try (ResultSet rs = ps.executeQuery()) {
+            pst.setString(1, type);
+
+            try (ResultSet rs = pst.executeQuery()) {
                 while (rs.next()) {
-                    list.add(new Category(
-                            rs.getInt("id"),
-                            rs.getString("category_name"),
-                            rs.getString("type")
-                    ));
+                    categories.add(mapRow(rs));
                 }
             }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error retrieving categories by type: " + e.getMessage(), e);
         }
-        return list;
+        return categories;
     }
 
-    public Category getCategoryById(int id) {
+    public Category getById(int id) throws SQLException {
         String sql = "SELECT id, category_name, type FROM categories WHERE id = ?";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement pst = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
+            pst.setInt(1, id);
+
+            try (ResultSet rs = pst.executeQuery()) {
                 if (rs.next()) {
-                    return new Category(
-                            rs.getInt("id"),
-                            rs.getString("category_name"),
-                            rs.getString("type")
-                    );
+                    return mapRow(rs);
                 }
             }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error retrieving category by ID: " + e.getMessage(), e);
         }
         return null;
     }
 
-    public Category getCategoryByNameAndType(String name, String type) {
-        String sql = "SELECT id, category_name, type FROM categories WHERE LOWER(TRIM(category_name)) = LOWER(TRIM(?)) AND type = ?";
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-
-            ps.setString(1, name);
-            ps.setString(2, type);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return new Category(
-                            rs.getInt("id"),
-                            rs.getString("category_name"),
-                            rs.getString("type")
-                    );
-                }
-            }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error finding category: " + e.getMessage(), e);
-        }
-        return null;
-    }
-
-    public boolean addCategory(Category category) throws SQLException {
+    /**
+     * Insert a new category.
+     * @return generated id, or -1 on failure
+     */
+    public int insert(Category category) throws SQLException {
         String sql = "INSERT INTO categories (category_name, type) VALUES (?, ?)";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement pst = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
-            ps.setString(1, category.getCategoryName().trim());
-            ps.setString(2, category.getType());
+            pst.setString(1, category.getCategoryName());
+            pst.setString(2, category.getType());
+            pst.executeUpdate();
 
-            int affected = ps.executeUpdate();
-            if (affected > 0) {
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    if (rs.next()) {
-                        category.setId(rs.getInt(1));
-                    }
+            try (ResultSet keys = pst.getGeneratedKeys()) {
+                if (keys.next()) {
+                    return keys.getInt(1);
                 }
-                return true;
             }
         }
-        return false;
+        return -1;
     }
 
-    public boolean updateCategory(Category category) throws SQLException {
+    public boolean update(int id, String name, String type) throws SQLException {
         String sql = "UPDATE categories SET category_name = ?, type = ? WHERE id = ?";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement pst = conn.prepareStatement(sql)) {
 
-            ps.setString(1, category.getCategoryName().trim());
-            ps.setString(2, category.getType());
-            ps.setInt(3, category.getId());
-
-            return ps.executeUpdate() > 0;
+            pst.setString(1, name);
+            pst.setString(2, type);
+            pst.setInt(3, id);
+            return pst.executeUpdate() > 0;
         }
     }
 
-    public boolean deleteCategory(int id) throws SQLException {
+    /**
+     * Delete a category. Fails if any transaction still references it
+     * (FK ON DELETE RESTRICT).
+     */
+    public boolean delete(int id) throws SQLException {
         String sql = "DELETE FROM categories WHERE id = ?";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement pst = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, id);
-            return ps.executeUpdate() > 0;
+            pst.setInt(1, id);
+            return pst.executeUpdate() > 0;
         }
     }
 
-    public boolean hasTransactions(int categoryId) {
-        String sql = "SELECT COUNT(*) FROM transactions WHERE category_id = ?";
+    /** True if a category with the same name and type already exists. */
+    public boolean exists(String name, String type) throws SQLException {
+        String sql = "SELECT 1 FROM categories WHERE category_name = ? AND type = ? LIMIT 1";
 
         try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+             PreparedStatement pst = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, categoryId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt(1) > 0;
-                }
+            pst.setString(1, name);
+            pst.setString(2, type);
+
+            try (ResultSet rs = pst.executeQuery()) {
+                return rs.next();
             }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error checking transactions for category: " + e.getMessage(), e);
         }
-        return false;
+    }
+
+    /** True if at least one transaction uses this category. */
+    public boolean isUsedByTransactions(int categoryId) throws SQLException {
+        String sql = "SELECT 1 FROM transactions WHERE category_id = ? LIMIT 1";
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement pst = conn.prepareStatement(sql)) {
+
+            pst.setInt(1, categoryId);
+
+            try (ResultSet rs = pst.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private Category mapRow(ResultSet rs) throws SQLException {
+        return new Category(
+                rs.getInt("id"),
+                rs.getString("category_name"),
+                rs.getString("type")
+        );
     }
 }

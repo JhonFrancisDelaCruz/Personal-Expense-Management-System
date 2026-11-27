@@ -1,151 +1,195 @@
 package service;
 
+import dao.CategoryDAO;
 import dao.TransactionDAO;
-import model.Income;
+import model.Category;
 import model.Transaction;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
-import model.Expense;
 
 /**
- * Service layer handling validation and business rules for Transactions.
- * Demonstrates Abstraction: GUI only talks to this service and never executes SQL directly.
+ * Business-logic layer between the UI and the DAOs.
+ * Performs validation so the GUI never talks to SQL directly.
  */
 public class TransactionService {
 
-    private final TransactionDAO transactionDAO;
+    private final TransactionDAO transactionDAO = new TransactionDAO();
+    private final CategoryDAO categoryDAO = new CategoryDAO();
 
-    public TransactionService() {
-        this.transactionDAO = new TransactionDAO();
-    }
+    // ------------------------------------------------------------------ create / update
 
-    public List<Transaction> getAllTransactions() {
-        return transactionDAO.getAllTransactions();
-    }
+    /**
+     * Validate and insert a new transaction.
+     * @return the generated id
+     * @throws IllegalArgumentException on validation failure
+     * @throws SQLException on database error
+     */
+    public int addTransaction(String description, BigDecimal amount, String type,
+                              int categoryId, String dateText)
+            throws SQLException {
 
-    public List<Transaction> getRecentTransactions(int limit) {
-        return transactionDAO.getRecentTransactions(limit);
-    }
+        validate(description, amount, type, categoryId, dateText);
+        LocalDate date = LocalDate.parse(dateText);
 
-    public List<Transaction> searchTransactions(String keyword) {
-        if (keyword == null || keyword.trim().isEmpty()) {
-            return getAllTransactions();
+        Transaction tx = new Transaction(description.trim(), amount, type, categoryId, date);
+        int id = transactionDAO.insert(tx);
+        if (id < 0) {
+            throw new SQLException("Insert failed – no id returned.");
         }
-        return transactionDAO.searchTransactions(keyword.trim());
+        return id;
     }
 
-    public List<Transaction> getTransactionsByPeriod(int year, int month) {
-        return transactionDAO.getTransactionsByPeriod(year, month);
-    }
+    /**
+     * Validate and update an existing transaction.
+     */
+    public void updateTransaction(int id, String description, BigDecimal amount,
+                                  String type, int categoryId, String dateText)
+            throws SQLException {
 
-    public Transaction getTransactionById(int id) {
-        return transactionDAO.getTransactionById(id);
-    }
-
-    public void addTransaction(String description, double amount, String type, int categoryId, String date) throws Exception {
-        validateTransaction(description, amount, type, categoryId, date);
-
-        Transaction transaction;
-        if ("Income".equalsIgnoreCase(type)) {
-            transaction = new Income(description.trim(), amount, categoryId, date.trim());
-        } else {
-            transaction = new Expense(description.trim(), amount, categoryId, date.trim());
-        }
-
-        boolean success = transactionDAO.addTransaction(transaction);
-        if (!success) {
-            throw new SQLException("Failed to save transaction to database.");
-        }
-    }
-
-    public void updateTransaction(int id, String description, double amount, String type, int categoryId, String date) throws Exception {
         if (id <= 0) {
-            throw new IllegalArgumentException("Invalid transaction ID.");
+            throw new IllegalArgumentException("Invalid transaction id.");
         }
-        validateTransaction(description, amount, type, categoryId, date);
+        validate(description, amount, type, categoryId, dateText);
+        LocalDate date = LocalDate.parse(dateText);
 
-        Transaction transaction;
-        if ("Income".equalsIgnoreCase(type)) {
-            transaction = new Income(id, description.trim(), amount, categoryId, null, date.trim());
-        } else {
-            transaction = new Expense(id, description.trim(), amount, categoryId, null, date.trim());
-        }
-
-        boolean success = transactionDAO.updateTransaction(transaction);
-        if (!success) {
-            throw new SQLException("Failed to update transaction in database.");
+        Transaction tx = new Transaction(id, description.trim(), amount, type,
+                categoryId, null, date);
+        if (!transactionDAO.update(tx)) {
+            throw new SQLException("Update failed – transaction not found (id=" + id + ").");
         }
     }
 
-    public void deleteTransaction(int id) throws Exception {
+    public void deleteTransaction(int id) throws SQLException {
         if (id <= 0) {
-            throw new IllegalArgumentException("Invalid transaction ID.");
+            throw new IllegalArgumentException("Invalid transaction id.");
         }
-        boolean success = transactionDAO.deleteTransaction(id);
-        if (!success) {
-            throw new SQLException("Failed to delete transaction.");
+        if (!transactionDAO.delete(id)) {
+            throw new SQLException("Delete failed – transaction not found (id=" + id + ").");
         }
     }
 
-    public double getTotalBalance() {
-        return transactionDAO.getTotalBalance();
+    // ------------------------------------------------------------------ queries
+
+    public List<Transaction> getAllTransactions() throws SQLException {
+        return transactionDAO.getAll();
     }
 
-    public double getTotalIncome() {
+    public List<Transaction> getRecentTransactions(int limit) throws SQLException {
+        return transactionDAO.getRecent(limit);
+    }
+
+    public Transaction getTransaction(int id) throws SQLException {
+        return transactionDAO.getById(id);
+    }
+
+    public BigDecimal getTotalIncome() throws SQLException {
         return transactionDAO.getTotalIncome();
     }
 
-    public double getTotalExpense() {
-        return transactionDAO.getTotalExpenses();
+    public BigDecimal getTotalExpense() throws SQLException {
+        return transactionDAO.getTotalExpense();
     }
 
-    public int getTransactionCount() {
-        return transactionDAO.getTotalCount();
+    public BigDecimal getBalance() throws SQLException {
+        return transactionDAO.getBalance();
     }
 
-    public double getMonthlyExpenseTotal(int year, int month) {
-        return transactionDAO.getMonthlyExpenseTotal(year, month);
+    public BigDecimal getIncomeForMonth(YearMonth month) throws SQLException {
+        return transactionDAO.getIncomeForMonth(month);
     }
 
-    public double getMonthlyIncomeTotal(int year, int month) {
-        return transactionDAO.getMonthlyIncomeTotal(year, month);
+    public BigDecimal getExpenseForMonth(YearMonth month) throws SQLException {
+        return transactionDAO.getExpenseForMonth(month);
     }
 
-    public Map<String, Double> getExpenseBreakdownByCategory(int year, int month) {
-        return transactionDAO.getExpenseBreakdownByCategory(year, month);
+    public Map<String, BigDecimal> getExpenseBreakdown(YearMonth month) throws SQLException {
+        return transactionDAO.getExpenseBreakdownByCategory(month);
     }
 
-    public List<String> getAvailablePeriods() {
-        return transactionDAO.getAvailablePeriods();
+    public BigDecimal getSpentInCategoryThisMonth(String categoryName) throws SQLException {
+        return transactionDAO.getSpentInCategoryThisMonth(categoryName);
     }
 
-    private void validateTransaction(String description, double amount, String type, int categoryId, String date) {
+    // --------------------------------------------------------------- categories
+
+    public List<Category> getCategoriesByType(String type) throws SQLException {
+        return categoryDAO.getCategoriesByType(type);
+    }
+
+    public List<Category> getAllCategories() throws SQLException {
+        return categoryDAO.getAllCategories();
+    }
+
+    public int addCategory(String name, String type) throws SQLException {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Category name is required.");
+        }
+        if (!"Income".equals(type) && !"Expense".equals(type)) {
+            throw new IllegalArgumentException("Type must be Income or Expense.");
+        }
+        if (categoryDAO.exists(name.trim(), type)) {
+            throw new IllegalArgumentException("That category already exists.");
+        }
+        Category cat = new Category(0, name.trim(), type);
+        int id = categoryDAO.insert(cat);
+        if (id < 0) {
+            throw new SQLException("Insert category failed.");
+        }
+        return id;
+    }
+
+    public void updateCategory(int id, String name, String type) throws SQLException {
+        if (id <= 0) {
+            throw new IllegalArgumentException("Invalid category id.");
+        }
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Category name is required.");
+        }
+        if (!categoryDAO.update(id, name.trim(), type)) {
+            throw new SQLException("Update category failed.");
+        }
+    }
+
+    public void deleteCategory(int id) throws SQLException {
+        if (id <= 0) {
+            throw new IllegalArgumentException("Invalid category id.");
+        }
+        if (categoryDAO.isUsedByTransactions(id)) {
+            throw new IllegalArgumentException(
+                    "Cannot delete a category that still has transactions.");
+        }
+        if (!categoryDAO.delete(id)) {
+            throw new SQLException("Delete category failed.");
+        }
+    }
+
+    // --------------------------------------------------------------- validation
+
+    private void validate(String description, BigDecimal amount, String type,
+                          int categoryId, String dateText) {
+
         if (description == null || description.trim().isEmpty()) {
-            throw new IllegalArgumentException("Description cannot be empty.");
+            throw new IllegalArgumentException("Description is required.");
         }
-        if (description.trim().length() > 100) {
-            throw new IllegalArgumentException("Description must not exceed 100 characters.");
-        }
-        if (amount <= 0.0) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Amount must be greater than zero.");
         }
+        if (!"Income".equals(type) && !"Expense".equals(type)) {
+            throw new IllegalArgumentException("Type must be Income or Expense.");
+        }
         if (categoryId <= 0) {
-            throw new IllegalArgumentException("Please select a valid category.");
-        }
-        if (!"Income".equalsIgnoreCase(type) && !"Expense".equalsIgnoreCase(type)) {
-            throw new IllegalArgumentException("Type must be either 'Income' or 'Expense'.");
-        }
-        if (date == null || date.trim().isEmpty()) {
-            throw new IllegalArgumentException("Transaction date cannot be empty.");
+            throw new IllegalArgumentException("A valid category is required.");
         }
         try {
-            LocalDate.parse(date.trim());
-        } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("Date must be in the format YYYY-MM-DD (e.g. 2026-11-24).");
+            LocalDate.parse(dateText);
+        } catch (DateTimeParseException | NullPointerException e) {
+            throw new IllegalArgumentException("Date must be in yyyy-MM-dd format.");
         }
     }
 }

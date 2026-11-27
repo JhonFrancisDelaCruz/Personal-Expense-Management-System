@@ -1,153 +1,173 @@
-
 package view;
 
-import components.Sidebar;
-import database.DatabaseConnection;
-
-import javax.swing.*;
-import java.awt.*;
+import components.*;
+import java.awt.CardLayout;
+import java.awt.BorderLayout;
 
 public class MainFrame extends javax.swing.JFrame {
-    
-    private static final java.util.logging.Logger logger = java.util.logging.Logger.getLogger(MainFrame.class.getName());
-    
-    private CardLayout cardLayout;
-    private JPanel contentPanel;
-    private Sidebar sidebar;
 
-    private DashboardPanel dashboardPanel;
-    private TransactionPanel transactionPanel;
-    private CategoryPanel categoryPanel;
-    private ReportsPanel reportsPanel;
+private final Sidebar sidebar;
+private final Header header;
 
-    public MainFrame() {
-        initComponents();
-        setTitle("OutFlow - Personal Expense Management System");
-        setSize(1180, 760);
-        setMinimumSize(new Dimension(1080, 680));
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setLocationRelativeTo(null);
+private final Dashboard dashboard;
+private final Transaction transaction;
+private final Categories category;
+private final BudgetSavings budgetSavings;
+private final Reports reports;
 
-        initApplication();
-    }
+private final CardLayout cardLayout;
+private javax.swing.JPanel contentPanel;
 
-    private void initApplication() {
-        getContentPane().setLayout(new BorderLayout());
+public MainFrame() {
+    initComponents();
 
-        // Sidebar
-        sidebar = new Sidebar();
-        getContentPane().add(sidebar, BorderLayout.WEST);
+    // The generated layout pins mainPanel to a fixed width; let it follow the window size instead
+    getContentPane().removeAll();
+    getContentPane().setLayout(new BorderLayout());
+    getContentPane().add(mainPanel, BorderLayout.CENTER);
 
-        // Content Area with CardLayout
-        cardLayout = new CardLayout();
-        contentPanel = new JPanel(cardLayout);
-        contentPanel.setBackground(Color.WHITE);
+    // Initialize components
+    sidebar = new Sidebar();
+    header = new Header();
 
-        dashboardPanel = new DashboardPanel();
-        transactionPanel = new TransactionPanel();
-        categoryPanel = new CategoryPanel();
-        reportsPanel = new ReportsPanel();
+    dashboard = new Dashboard();
+    transaction = new Transaction();
+    category = new Categories();
+    budgetSavings = new BudgetSavings();
+    reports = new Reports();
 
-        contentPanel.add(wrapInScrollPane(dashboardPanel), "DASHBOARD");
-        contentPanel.add(wrapInScrollPane(transactionPanel), "TRANSACTION");
-        contentPanel.add(wrapInScrollPane(categoryPanel), "CATEGORY");
-        contentPanel.add(wrapInScrollPane(reportsPanel), "REPORTS");
+    // When Dashboard (or others) save data, refresh related pages immediately
+    dashboard.setOnDataChanged(() -> {
+        transaction.refreshData();
+        reports.refreshData();
+        budgetSavings.refreshData();
+    });
 
-        getContentPane().add(contentPanel, BorderLayout.CENTER);
+    // Initialize CardLayout
+    cardLayout = new CardLayout();
+    contentPanel = new javax.swing.JPanel(cardLayout);
+    contentPanel.setBackground(new java.awt.Color(245, 246, 250));
 
-        // Wire navigation
-        sidebar.setNavigationListener(this::showPage);
+    // Add pages to CardLayout wrapped in responsive smooth scrollpanes
+    contentPanel.add(wrapInScrollPane(dashboard), "Dashboard");
+    contentPanel.add(wrapInScrollPane(transaction), "Transactions");
+    contentPanel.add(wrapInScrollPane(category), "Categories");
+    contentPanel.add(wrapInScrollPane(budgetSavings), "Budget");
+    contentPanel.add(wrapInScrollPane(reports), "Reports");
 
-        // Callback from dashboard "View All Transactions"
-        dashboardPanel.setViewAllTransactionsCallback(() -> {
-            showPage("TRANSACTION");
-            sidebar.setActiveButton("TRANSACTION");
-        });
+    // Sidebar navigation
+    sidebar.getDashboardButton().addActionListener(e ->
+            showPage("Dashboard"));
 
-        // Show dashboard by default
-        showPage("DASHBOARD");
-    }
+    sidebar.getTransactionsButton().addActionListener(e ->
+            showPage("Transactions"));
 
-    private JScrollPane wrapInScrollPane(JPanel panel) {
-        JScrollPane scrollPane = new JScrollPane(panel);
-        scrollPane.setBorder(null);
-        scrollPane.getVerticalScrollBar().setUnitIncrement(16);
-        scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        scrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
-        return scrollPane;
-    }
+    sidebar.getBudgetSavingsButton().addActionListener(e ->
+            showPage("Budget"));
 
-    public void showPage(String page) {
-        cardLayout.show(contentPanel, page);
-        switch (page.toUpperCase()) {
-            case "DASHBOARD":
-                dashboardPanel.refreshData();
-                break;
-            case "TRANSACTION":
-                transactionPanel.refreshData();
-                break;
-            case "CATEGORY":
-                categoryPanel.refreshData();
-                break;
-            case "REPORTS":
-                reportsPanel.refreshData();
-                break;
+    sidebar.getCategoriesButton().addActionListener(e ->
+            showPage("Categories"));
+
+    sidebar.getReportsButton().addActionListener(e ->
+            showPage("Reports"));
+
+    // Main layout
+    mainPanel.setLayout(new BorderLayout());
+    mainPanel.setBackground(new java.awt.Color(245, 246, 250));
+
+    mainPanel.add(header, BorderLayout.NORTH);
+    mainPanel.add(sidebar, BorderLayout.WEST);
+    mainPanel.add(contentPanel, BorderLayout.CENTER);
+
+    // Default page
+    showPage("Dashboard");
+
+    // Window settings
+    setTitle("OutFlow - Expense Management System");
+    setResizable(true);
+    setSize(1280, 800);
+    setMinimumSize(new java.awt.Dimension(960, 640));
+    setLocationRelativeTo(null);
+
+    revalidate();
+    repaint();
+}
+
+private javax.swing.JScrollPane wrapInScrollPane(javax.swing.JPanel panel) {
+    javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(panel);
+    scroll.setBorder(null);
+    scroll.getVerticalScrollBar().setUnitIncrement(16);
+    scroll.getHorizontalScrollBar().setUnitIncrement(16);
+    scroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+    scroll.setVerticalScrollBarPolicy(javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+    return scroll;
+}
+
+// Switch pages and update header title + refresh live data
+private void showPage(String name) {
+    cardLayout.show(contentPanel, name);
+    header.setTitle(name);
+    sidebar.setActiveButton(name);
+    try {
+        if ("Dashboard".equals(name)) {
+            dashboard.refreshData();
+        } else if ("Transactions".equals(name)) {
+            transaction.refreshData();
+        } else if ("Budget".equals(name)) {
+            budgetSavings.refreshData();
+        } else if ("Categories".equals(name)) {
+            category.refreshData();
+        } else if ("Reports".equals(name)) {
+            reports.refreshData();
         }
+    } catch (Exception ex) {
+        javax.swing.JOptionPane.showMessageDialog(this,
+                "Failed to refresh " + name + ": " + ex.getMessage(),
+                "Database Error", javax.swing.JOptionPane.ERROR_MESSAGE);
     }
-
-    private void checkDatabaseStatus() {
-        boolean connected = DatabaseConnection.testConnection();
-        if (!connected) {
-            JOptionPane.showMessageDialog(
-                this,
-                "<html><body style='width: 340px; font-family: Segoe UI, sans-serif;'>"
-                + "<h3 style='color: #0066cc; margin-top: 0;'>Welcome to OutFlow Expense Manager!</h3>"
-                + "<p><b>Database Status:</b> <span style='color: #cc3300;'>Not Connected</span></p>"
-                + "<p>To connect your database when ready:</p>"
-                + "<ol>"
-                + "<li>Start <b>MySQL</b> in your <b>XAMPP Control Panel</b>.</li>"
-                + "<li>Import <code>database/personal_expense_db.sql</code> in phpMyAdmin.</li>"
-                + "<li>Ensure <code>mysql-connector-j.jar</code> is added to Libraries in NetBeans.</li>"
-                + "</ol>"
-                + "<p style='color: #555555;'><i>You can switch tabs and explore the UI now. Once XAMPP is started, data will automatically persist to MySQL.</i></p>"
-                + "</body></html>",
-                "Database Setup Notice",
-                JOptionPane.INFORMATION_MESSAGE
-            );
-        }
-    }
+}
 
     @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
+        mainPanel = new javax.swing.JPanel();
+
         setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
+
+        mainPanel.setBackground(new java.awt.Color(204, 204, 204));
+
+        javax.swing.GroupLayout mainPanelLayout = new javax.swing.GroupLayout(mainPanel);
+        mainPanel.setLayout(mainPanelLayout);
+        mainPanelLayout.setHorizontalGroup(
+            mainPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 1280, Short.MAX_VALUE)
+        );
+        mainPanelLayout.setVerticalGroup(
+            mainPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 800, Short.MAX_VALUE)
+        );
+
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
+        getContentPane().setLayout(layout);
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(mainPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(mainPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+        );
 
         pack();
     }// </editor-fold>//GEN-END:initComponents
 
     public static void main(String args[]) {
-       
-        //<editor-fold defaultstate="collapsed" desc=" Look and feel setting code (optional) ">
-        /* If Nimbus (introduced in Java SE 6) is not available, stay with the default look and feel.
-         * For details see http://download.oracle.com/javase/tutorial/uiswing/lookandfeel/plaf.html 
-         */
-        try {
-            for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
-                if ("Nimbus".equals(info.getName())) {
-                    javax.swing.UIManager.setLookAndFeel(info.getClassName());
-                    break;
-                }
-            }
-        } catch (ReflectiveOperationException | javax.swing.UnsupportedLookAndFeelException ex) {
-            logger.log(java.util.logging.Level.SEVERE, null, ex);
-        }
-        //</editor-fold>
 
-     
         java.awt.EventQueue.invokeLater(() -> new MainFrame().setVisible(true));
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JPanel mainPanel;
     // End of variables declaration//GEN-END:variables
 }
